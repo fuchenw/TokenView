@@ -24,6 +24,7 @@ pip install . && tokenview    # 或直接安装为命令行工具
 `.jsonl.zst`，旧版可使用同一解释器执行 `python -m pip install --target .venv/packages zstandard`。
 
 - **额度快照**使用最近一次 Codex 日志里的额度百分比，过期后等待下一条记录。周起点按重置时间回推 168 小时，左闭右开。Token 仅汇总本机 Codex，包含缓存，独立于页面筛选。切换账号时，本机用量可能混合多个账号。
+- **AGY 额度**可选。Windows 启动脚本检测到 Google 签名的 `.venv/agy.exe` 时启用，也可用 `python -m tokenview --agy-cli /path/to/agy` 指定可信的官方 CLI。点击「联网刷新 AGY」才会运行 [agy usage --json](https://antigravity.google/docs/cli/commands/usage/)，使用 CLI 当前登录账号查询模型组的剩余比例和重置时间。每 30 秒最多一次。查询失败保留上次快照，切换账号后请刷新。仅限本机服务，演示和只读模式禁用。
 - **压缩日志**按文件解压。Codex 会话表中用量为零的 Guardian 子会话暂缓统计，出现独立用量后再导入。计数回退时以输入和输出合计的历史最高值计算增量。
 - **模型标识**可筛选 AGY 生成记录和原始模型名的差异。仅凭名称差异无法验证服务端路由。
 - **AGY 回退重发**采用[上游 PR #3](https://github.com/Fei2411/TokenView/pull/3) 的修复及测试，保留重复步骤编号的调用。

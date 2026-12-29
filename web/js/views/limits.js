@@ -1,6 +1,35 @@
 import { esc, fmtClockFull, fmtTokens, fmtTokensExact } from "../format.js";
 import { getLang } from "../i18n.js";
 
+export function renderAgy(data, zone, busy = false) {
+  if (!data) return "";
+  const zh = getLang() === "zh";
+  const clock = (ms) => esc(fmtClockFull(ms, zone));
+  const when = data.at ? clock(data.at) : (zh ? "暂无快照" : "No snapshot yet");
+  const title = busy ? (zh ? "查询中…" : "Checking…") : (zh ? "联网刷新 AGY" : "Refresh AGY online");
+  const rows = (data.groups || []).map(({ name, windows }) => {
+    const cells = ["5h", "weekly"].map((key) => {
+      const item = windows[key];
+      const label = key === "5h" ? (zh ? "5 小时" : "5 hours") : (zh ? "每周" : "Weekly");
+      const expired = item?.end && item.end <= data.now;
+      const left = expired ? (zh ? "待刷新" : "Refresh needed") : !item ? "—"
+        : zh ? `剩余 ${item.left}%` : `${item.left}% left`;
+      const reset = item?.end ? clock(item.end) : (zh ? "未提供" : "Unavailable");
+      const shade = item?.left <= 10 ? "danger" : item?.left <= 25 ? "warn" : "good";
+      return `<div class="limit-meter">
+        <div><span>${label}</span><strong>${left}</strong></div>
+        <div class="limit-track" aria-hidden="true">${item && !expired ? `<i style="width:${item.left}%;background:var(--${shade})"></i>` : ""}</div>
+        <small>${zh ? "重置" : "Reset"} · ${reset}</small></div>`;
+    }).join("");
+    return `<div class="limit-grid agy-group"><strong>${esc(name)}</strong>${cells}</div>`;
+  }).join("");
+  return `<section class="panel limit-panel" aria-label="Antigravity">
+    <div class="limit-head"><strong>AGY · ${zh ? "额度快照" : "Limit snapshot"}</strong>
+      <small>${zh ? "官方 CLI" : "Official CLI"} · ${when}</small>
+      <button class="btn btn-sm" type="button" id="refreshAgy" ${busy ? "disabled" : ""}>${title}</button>
+    </div>${rows}</section>`;
+}
+
 // Independent of the date and agent filters on the usage charts.
 export function renderLimits(data, zone) {
   if (!data) return "";

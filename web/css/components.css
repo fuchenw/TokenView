@@ -53,6 +53,13 @@
 .limit-track { height: 7px; margin: 10px 0 8px; border-radius: 5px; background: var(--border); overflow: hidden; }
 .limit-track i { display: block; height: 100%; border-radius: inherit; }
 .limit-warning { color: var(--danger); font-size: 13px; }
+.agy-group { align-items: center; border-top: 1px solid var(--border); padding-top: 12px; }
+.agy-group > strong { overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  .agy-group { grid-template-columns: 1fr 1fr; }
+  .agy-group > strong { grid-column: 1 / -1; }
+}
+@media (max-width: 510px) { .agy-group { grid-template-columns: 1fr; } }
 
 .kpi-label {
   font-size: 12.5px;

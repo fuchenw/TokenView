@@ -21,7 +21,8 @@ from .config import (
     save_timezone,
     set_data_dir,
 )
-from .db import init_db, open_db
+from .db import init_db, open_db, meta_json
+from .agy_limits import UsageReader
 from .ingest import ensure_fresh, set_allow_ingest
 
 MIME = {
@@ -68,6 +69,7 @@ def resolve_static(url_path, web_dir=None):
 
 class TokenViewHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
+    agy_reader = None
 
     def __init__(self, server_address, handler_cls, local_only=True, db_path=None, allow_ingest=True):
         self.local_only = local_only
@@ -151,7 +153,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403, "Forbidden origin")
             return
         parsed = urlparse(self.path)
-        if parsed.path not in ("/api/config", "/api/prices"):
+        if parsed.path == "/api/agy/refresh":
+            if not self.server.local_only or not self.server.allow_ingest or not self.server.agy_reader:
+                self.send_json({"error": "AGY disabled"}, 403)
+                return
+            if self.headers.get_content_type() != "application/json":
+                self.send_json({"error": "Expected JSON"}, 415)
+                return
+        elif parsed.path not in ("/api/config", "/api/prices"):
             self.send_json({"error": "not found"}, 404)
             return
         try:
@@ -165,7 +174,9 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError("JSON object required")
-            if parsed.path == "/api/config":
+            if parsed.path == "/api/agy/refresh":
+                payload = self.server.agy_reader.refresh(self.server.db_path)
+            elif parsed.path == "/api/config":
                 payload = save_timezone(body.get("timezone"))
             else:
                 payload = save_model_price(body)
@@ -214,6 +225,9 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     if parsed.path == "/api/overview":
                         payload = build_overview(conn, query)
+                        if self.server.agy_reader:
+                            payload["agy_limits"] = meta_json(conn, "agy_limits_v1") or {}
+                            payload["agy_limits"]["now"] = int(time.time() * 1000)
                     elif parsed.path == "/api/calls":
                         payload = build_calls(conn, query)
                     else:
@@ -250,6 +264,7 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=int(os.environ.get("TOKENVIEW_PORT", "8787")))
     parser.add_argument("--host", default=os.environ.get("TOKENVIEW_HOST", "127.0.0.1"))
     parser.add_argument("--no-ingest", action="store_true")
+    parser.add_argument("--agy-cli", help="Enable manual quota checks via a trusted agy executable")
     parser.add_argument("--data-dir", default=None, help="Directory for tokenview.db and local config/price overrides")
     parser.add_argument("--db", default=None, help="Optional custom SQLite cache path")
     parser.add_argument("--demo", action="store_true", help="Serve an isolated synthetic demo dataset (no local logs read)")
@@ -288,6 +303,8 @@ def main(argv=None):
             db_path=db_target,
             allow_ingest=allow_ingest,
         )
+        if args.agy_cli and allow_ingest and server.local_only:
+            server.agy_reader = UsageReader(args.agy_cli)
         print("TokenView %s listening on http://%s:%d" % (VERSION, args.host, args.port), flush=True)
         try:
             server.serve_forever()

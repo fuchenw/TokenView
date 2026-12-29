@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderLimits } from "../web/js/views/limits.js";
+import { renderAgy, renderLimits } from "../web/js/views/limits.js";
 import { setLang } from "../web/js/i18n.js";
 import { fmtTokens } from "../web/js/format.js";
+
+test("AGY shows only available data and escapes labels", () => {
+  setLang("zh");
+  assert.equal(renderAgy(null), "");
+  const windows = { weekly: { end: 20, left: 77 }, "5h": { end: null, left: 0 } };
+  const html = renderAgy({ now: 30, groups: [{ name: "<test>", windows }] });
+  assert.match(html, /&lt;test&gt;/);
+  assert.match(html, /待刷新/);
+  assert.doesNotMatch(html, /77%/);
+  assert.match(html, /剩余 0%/);
+  assert.match(html, /未提供/);
+});
 
 test("localized units and expired quota snapshots", () => {
   setLang("zh");

@@ -15,8 +15,11 @@ import {
   colorForSub,
 } from "../format.js";
 import { renderTimeSeries } from "../charts.js";
-import { t } from "../i18n.js";
-import { renderLimits } from "./limits.js";
+import { t, getLang } from "../i18n.js";
+import { renderLimits, renderAgy } from "./limits.js";
+import { refreshAgy } from "../api.js";
+
+let checkingAgy = false;
 
 const hiddenSeriesByDim = new Map();
 const TYPE_ORDER = ["input", "cache_write", "cache_read", "output"];
@@ -252,7 +255,27 @@ export function renderOverview(root, ctx) {
     </section>
   `;
 
-  root.innerHTML = `<div class="view-stack">${kpiHtml}${renderLimits(data.codex_limits, state.timezone)}${trendHtml}${rankingHtml}</div>`;
+  root.innerHTML = `<div class="view-stack">${kpiHtml}${renderLimits(data.codex_limits, state.timezone)}${renderAgy(data.agy_limits, state.timezone, checkingAgy)}${trendHtml}${rankingHtml}</div>`;
+  root.querySelector("#refreshAgy")?.addEventListener("click", async (event) => {
+    if (checkingAgy) return;
+    checkingAgy = true;
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = getLang() === "zh" ? "查询中…" : "Checking…";
+    try {
+      await refreshAgy();
+    } catch {
+      actions.toast?.(getLang() === "zh" ? "AGY 查询失败，请检查 CLI 登录并在 30 秒后重试" : "Check AGY login and retry in 30 seconds", "warn");
+    } finally {
+      checkingAgy = false;
+      await actions.refresh(false);
+      const current = root.querySelector("#refreshAgy");
+      if (current) {
+        current.disabled = false;
+        current.textContent = getLang() === "zh" ? "联网刷新 AGY" : "Refresh AGY online";
+      }
+    }
+  });
 
   // Smooth spring grow for progress bars
   requestAnimationFrame(() => {

@@ -23,6 +23,12 @@ Codex limits are local snapshots. The weekly total covers local tokens in the 16
 at the logged reset, independent of dashboard filters. Model names alone cannot verify server routing.
 This fork includes the Antigravity rollback fix and tests from [upstream PR #3](https://github.com/Fei2411/TokenView/pull/3).
 
+Optional AGY quotas require a signed-in official CLI. Pass `--agy-cli /path/to/agy` or place the
+Google-signed Windows binary at `.venv/agy.exe` for the PowerShell launcher. Only the **Refresh AGY online**
+button runs [agy usage --json](https://antigravity.google/docs/cli/commands/usage/). The last successful
+snapshot persists locally across account changes. Refresh after switching accounts. Disabled for non-local,
+demo and no-ingest servers.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/screenshots/overview-dark.png" />

@@ -144,6 +144,10 @@ export function fetchConfig({ signal } = {}) {
   return requestJSON("/api/config", { signal });
 }
 
+export function refreshAgy() {
+  return requestJSON("/api/agy/refresh", { method: "POST", body: {}, timeoutMs: 42000 });
+}
+
 /**
  * Persist active timezone to server config.
  * @param {string} timezone

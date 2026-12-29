@@ -48,6 +48,41 @@ class TestHTTPServer(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=5) as resp:
             return resp.status, resp.read()
 
+    def test_agy_refresh_is_explicit_and_keeps_last_good_sample(self):
+        from tokenview.agy_limits import UsageReader
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/agy/refresh",
+                                     data=b"{}", headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as blocked:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(blocked.exception.code, 403)
+        blocked.exception.close()
+        self.server.allow_ingest = True
+        self.server.agy_reader = UsageReader(__file__)
+        group = {"name": "A", "description": "private", "buckets": [
+            {"window": "weekly", "remaining_fraction": 0.25, "reset_time": "2027-01-01T00:00:00Z"},
+            {"window": "5h", "remaining_fraction": 0},
+        ]}
+        sample = {"command": {"name": "usage", "data": {"groups": [group]}}}
+        with mock.patch("tokenview.agy_limits.subprocess.run") as run:
+            run.return_value.stdout = json.dumps(sample)
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                snap = json.load(resp)
+            self.assertNotIn("private", str(snap))
+            self.assertEqual(snap["groups"][0]["windows"]["5h"], {"left": 0, "end": None})
+            self.assertEqual(snap["groups"][0]["windows"]["weekly"]["left"], 25)
+            for _ in range(2):
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(req, timeout=5)
+                self.assertEqual(error.exception.code, 400)
+                error.exception.close()
+                self.server.agy_reader.last_attempt = None
+                run.return_value.stdout = "{}"
+            with mock.patch("tokenview.http_server.ensure_fresh"):
+                cached = json.loads(self._get("/api/overview")[1])["agy_limits"]
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(cached["at"], snap["at"])
+            self.assertEqual(cached["groups"], snap["groups"])
+
     def test_endpoints_and_dns_rebinding_guard(self):
         st, body = self._get("/api/health")
         self.assertEqual(st, 200)
