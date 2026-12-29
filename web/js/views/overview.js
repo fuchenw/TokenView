@@ -18,6 +18,7 @@ import { renderTimeSeries } from "../charts.js";
 import { t, getLang } from "../i18n.js";
 import { renderLimits, renderAgy } from "./limits.js";
 import { refreshAgy } from "../api.js";
+import { editColors } from "./colors.js";
 
 let checkingAgy = false;
 
@@ -57,7 +58,7 @@ function avatarInitial(name) {
 }
 
 function buildSeriesMeta(data, dimension) {
-  const meta = {};
+  const meta = Object.create(null);
   if (dimension === "type") {
     for (const key of TYPE_ORDER) {
       const info = TYPE_META[key] || { label: key, color: "#94a3b8" };
@@ -101,7 +102,7 @@ export function renderOverview(root, ctx) {
 
   const totalTokens = Number(totals.tokens || 0);
   const totalCost = Number(totals.cost || 0);
-  const chartDim = ["agent", "model", "type"].includes(ui.chartDim) ? ui.chartDim : "agent";
+  const chartDim = ["agent", "model", "type", "paired"].includes(ui.chartDim) ? ui.chartDim : "paired";
   const chartMetric = ui.chartMetric === "cost" ? "cost" : "tokens";
   let rangeLabel = RANGE_TITLE_KEYS[state.range] ? t(RANGE_TITLE_KEYS[state.range]) : t("range.title.current");
   if (state.range === "custom") {
@@ -154,7 +155,9 @@ export function renderOverview(root, ctx) {
           <span class="panel-sub">${esc(unitLabel)}</span>
         </div>
         <div class="panel-actions">
+          <button type="button" id="editSeriesColors" class="btn btn-sm"><span class="palette-icon" aria-hidden="true"></span>${getLang() === "zh" ? "配色" : "Colors"}</button>
           <div class="segmented sm" role="group" aria-label="${esc(t("ov.dimAria"))}">
+            <button type="button" class="${chartDim === "paired" ? "active" : ""}" data-chart-dim="paired">Agent + ${esc(t("filter.kind.model"))}</button>
             <button type="button" class="${chartDim === "agent" ? "active" : ""}" data-chart-dim="agent">${esc(t("ov.dimAgent"))}</button>
             <button type="button" class="${chartDim === "model" ? "active" : ""}" data-chart-dim="model">${esc(t("ov.dimModel"))}</button>
             <button type="button" class="${chartDim === "type" ? "active" : ""}" data-chart-dim="type">${esc(t("ov.dimType"))}</button>
@@ -166,6 +169,7 @@ export function renderOverview(root, ctx) {
         </div>
       </div>
       <div class="panel-body">
+        ${chartDim === "paired" ? `<div class="split-note">${getLang() === "zh" ? "左侧为 Agent，右侧为对应模型。两侧共用同一总量，点击图例可隐藏系列。" : "Left: agents. Right: their models. Both halves show the same total. Toggle series below."}</div>` : ""}
         <div class="chart-stage" id="ovTrendStage" style="min-height:256px;"></div>
         <div class="chart-legend" id="ovTrendLegend"></div>
       </div>
@@ -255,6 +259,9 @@ export function renderOverview(root, ctx) {
     </section>
   `;
 
+  const oldStage = root.querySelector("#ovTrendStage");
+  const scrollKey = chartDim + ":" + buckets[0]?.key + ":" + buckets.length;
+  const savedScroll = oldStage?.dataset.rangeKey === scrollKey ? oldStage.scrollLeft : null;
   root.innerHTML = `<div class="view-stack">${kpiHtml}${renderLimits(data.codex_limits, state.timezone)}${renderAgy(data.agy_limits, state.timezone, checkingAgy)}${trendHtml}${rankingHtml}</div>`;
   root.querySelector("#refreshAgy")?.addEventListener("click", async (event) => {
     if (checkingAgy) return;
@@ -288,7 +295,7 @@ export function renderOverview(root, ctx) {
   // Render Trend Chart
   const trendStage = root.querySelector("#ovTrendStage");
   const trendLegend = root.querySelector("#ovTrendLegend");
-  const seriesMeta = buildSeriesMeta(data, chartDim);
+  const seriesMeta = buildSeriesMeta(data, chartDim === "paired" ? "agent" : chartDim);
   const drawTrend = () => {
     if (!trendStage) return;
     const hiddenSet = getHiddenSet(chartDim);
@@ -300,6 +307,7 @@ export function renderOverview(root, ctx) {
       chartStyle: "bar",
       showHitOverlay: false,
       seriesMeta,
+      modelMeta: chartDim === "paired" ? buildSeriesMeta(data, "model") : undefined,
       hiddenSeries: hiddenSet,
       onToggleSeries: (seriesKey) => {
         if (hiddenSet.has(seriesKey)) hiddenSet.delete(seriesKey);
@@ -309,10 +317,14 @@ export function renderOverview(root, ctx) {
     });
   };
   drawTrend();
+  trendStage.dataset.rangeKey = scrollKey;
+  trendStage.scrollLeft = savedScroll ?? trendStage.scrollWidth;
+  root.querySelector("#editSeriesColors").onclick = () => editColors(data, actions);
 
   // Bind controls
   root.querySelectorAll("[data-chart-dim]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      try { localStorage.setItem("tokenview.trendDim", btn.dataset.chartDim); } catch { /* private mode */ }
       actions.updateUI?.({ chartDim: btn.dataset.chartDim });
     });
   });

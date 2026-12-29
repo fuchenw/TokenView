@@ -14,6 +14,7 @@ import {
   colorForSub,
 } from "./format.js";
 import { t as tr } from "./i18n.js";
+import { splitData, splitRects } from "./split.js";
 
 function weekdayLabel(d) {
   return tr(`weekday.${d}`);
@@ -397,7 +398,8 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
     return;
   }
 
-  const width = measureWidth(container, 720, 300);
+  const paired = dimension === "paired";
+  const width = Math.max(measureWidth(container, 720, 300), paired ? 64 + buckets.length * 20 : 0);
   const height = 276;
 
   /* ---- Mode 1: Hit-Rate Metric Chart ---- */
@@ -558,10 +560,12 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
 
   /* ---- Mode 2: Stacked Bar / Area for tokens | fresh | cost ---- */
   const formatMetric = metric === "cost" ? fmtCost : fmtTokens;
+  const split = paired ? splitData(buckets, metric, hiddenSet, opts.modelMeta || {}) : null;
+  const primaryDim = paired ? "agent" : dimension;
   const totalsByKey = new Map();
 
   for (const b of buckets) {
-    const map = extractBucketSeriesMap(b, metric, dimension);
+    const map = extractBucketSeriesMap(b, metric, primaryDim);
     for (const [k, v] of Object.entries(map)) {
       const num = Number(v) || 0;
       if (num > 0) {
@@ -583,7 +587,7 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
     rawKeys = TYPE_ORDER.filter((k) => totalsByKey.has(k));
   } else {
     const sorted = Array.from(totalsByKey.entries()).sort((a, b) => b[1] - a[1]);
-    if (sorted.length > 8) {
+    if (!paired && sorted.length > 8) {
       rawKeys = sorted.slice(0, 7).map(([k]) => k);
       otherKeys = new Set(sorted.slice(7).map(([k]) => k));
       let otherTotal = 0;
@@ -596,14 +600,14 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
   }
 
   const seriesList = rawKeys.map((key) => ({
-    ...resolveSeriesMeta(key, dimension, seriesMeta),
+    ...resolveSeriesMeta(key, primaryDim, seriesMeta),
     total: totalsByKey.get(key) || 0,
   }));
 
   const visibleSeries = seriesList.filter((s) => !hiddenSet.has(s.key));
 
   // Compute bucket values per series
-  const matrix = buckets.map((b) => {
+  const matrix = split?.rows ?? buckets.map((b) => {
     const map = extractBucketSeriesMap(b, metric, dimension);
     const values = {};
     let otherSum = 0;
@@ -629,7 +633,7 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
   const yScale = niceScale(maxStack, 2);
 
   const hasOverlay = Boolean(showHitOverlay) && buckets.some((b) => bucketHitRate(b) !== null);
-  const pad = { l: metric === "cost" ? 54 : 46, r: hasOverlay ? 40 : 12, t: 16, b: 28 };
+  const pad = { l: metric === "cost" ? 54 : 61, r: hasOverlay ? 40 : 12, t: 16, b: 28 };
   const iw = width - pad.l - pad.r;
   const ih = height - pad.t - pad.b;
   const n = buckets.length;
@@ -638,7 +642,7 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
   const yVal = (v) => pad.t + ih - (Math.max(0, v) / yScale.max) * ih;
   const yHit = (r) => pad.t + ih - Math.max(0, Math.min(1, r)) * ih;
 
-  let svg = `<svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" style="display:block;user-select:none;" role="img" aria-label="${esc(tr("chart.ariaUsageTrend"))}">`;
+  let svg = `<svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" style="display:block;user-select:none;${paired ? `min-width:${64 + buckets.length * 20}px;` : ""}" role="img" aria-label="${esc(tr("chart.ariaUsageTrend"))}">`;
 
   // Gradients for area style
   const useArea = chartStyle === "area" && n >= 2;
@@ -695,7 +699,7 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
       }
     } else {
       // Floating Rounded Capsule Stacked Bars with Staggered Spring Rise
-      const barW = Math.max(6, Math.min(26, slotW * 0.44));
+      const barW = paired ? Math.min(64, slotW * 0.72) : Math.max(6, Math.min(26, slotW * 0.44));
       const baseLineY = pad.t + ih;
       const segGap = 2.4;
 
@@ -716,6 +720,10 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
           acc += val;
           const yTopRaw = yVal(acc);
           const rawH = yBottomRaw - yTopRaw;
+          if (paired) {
+            svg += splitRects(s, row.parts[s.key], bx, barW, yTopRaw, yBottomRaw);
+            return;
+          }
           if (rawH < 0.8) return;
           const insetBot = segIdx === 0 ? 0 : segGap / 2;
           const insetTop = segIdx === activeSegs.length - 1 ? 0 : segGap / 2;
@@ -797,7 +805,7 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
 
   const spotlightSeries = (activeKey) => {
     for (const seg of barSegs) {
-      seg.style.opacity = !activeKey || seg.dataset.series === activeKey ? "1" : "0.18";
+      seg.style.opacity = !activeKey || seg.dataset.series === activeKey || seg.dataset.agent === activeKey ? "1" : "0.18";
     }
   };
 
@@ -832,7 +840,17 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
         .filter((s) => s.val > 0)
         .sort((a, b2) => b2.val - a.val);
 
-      if (breakdown.length > 0) {
+      if (paired) {
+        if (hiddenSet.size) body = "";
+        for (const agent of breakdown) {
+          body += ttRow(esc(agent.label), formatMetric(agent.val), { color: agent.color, strong: true });
+          body += '<div style="padding-left:12px">';
+          for (const part of row.parts[agent.key]) {
+            body += ttRow(esc(part.label), formatMetric(part.val), { color: part.color });
+          }
+          body += "</div>";
+        }
+      } else if (breakdown.length > 0) {
         const top = breakdown.slice(0, 4);
         for (const s of top) {
           const share = breakdown.length > 1 && row.visibleTotal > 0 ? fmtPct(s.val / row.visibleTotal, 0) : "";
@@ -863,7 +881,7 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
 
   // Render clean legend pills (dot + name, hover cross-highlights series in real time!)
   if (legendContainer) {
-    const itemsHtml = seriesList
+    const itemsHtml = (entries) => entries
       .map((s) => {
         const isHidden = hiddenSet.has(s.key);
         return (
@@ -879,7 +897,10 @@ export function renderTimeSeries(container, legendContainer, opts = {}) {
       ? `<span class="legend-item" style="cursor:default;"><span style="display:inline-block;width:12px;height:0;border-top:2px dashed #22c55e;"></span><span>${esc(tr("chart.hitRate"))}</span></span>`
       : "";
 
-    legendContainer.innerHTML = itemsHtml + overlayPill;
+    legendContainer.innerHTML = paired
+      ? `<div class="split-key"><b>Agent</b>${itemsHtml(seriesList)}</div>
+         <div class="split-key"><b>${esc(tr("filter.kind.model"))}</b>${itemsHtml(split.models)}</div>`
+      : itemsHtml(seriesList) + overlayPill;
 
     legendContainer.querySelectorAll("button[data-series-key]").forEach((btn) => {
       const key = btn.dataset.seriesKey;

@@ -92,6 +92,10 @@ class TestHTTPServer(unittest.TestCase):
         self.assertEqual(st, 200)
         ov = json.loads(body)
         self.assertEqual(ov["totals"]["calls"], 2)
+        for bucket in ov["buckets"]:
+            for agent, models in bucket["agent_models"].items():
+                self.assertEqual(sum(pair["tokens"] for pair in models.values()), bucket["by_agent"][agent])
+                self.assertAlmostEqual(sum(pair["cost"] for pair in models.values()), bucket["cost_by_agent"][agent], places=5)
         self.assertEqual(ov["sessions_total"], 2)
         self.assertIn("heatmap", ov)
         self.assertIn("insights", ov)

@@ -1,6 +1,7 @@
 /* TokenView — Formatting & Color Palette Utilities (Zero Dependencies) */
 
 import { t, getLang } from "./i18n.js";
+import { brandColor, modelColor } from "./brand.js";
 
 const INT_FMT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const TZ_FORMATTERS = new Map();
@@ -27,20 +28,20 @@ const TELEMETRY_PALETTE = [
 const AGENT_COLOR_MAP = {
   "ds bot": "#60a5fa",
   dsbot: "#60a5fa",
-  antigravity: "#8b74f9",
-  "claude code": "#fb923c",
-  "claude-code": "#fb923c",
-  claude: "#fb923c",
+  get antigravity() { return brandColor("antigravity"); },
+  get "claude code"() { return brandColor("claude code"); },
+  get "claude-code"() { return brandColor("claude-code"); },
+  get claude() { return brandColor("claude"); },
   devin: "#2dd4bf",
-  codex: "#0b9d86",
+  get codex() { return brandColor("codex"); },
   pi: "#fbbf24",
-  opencode: "#3689dc",
-  "open code": "#3689dc",
+  get opencode() { return brandColor("opencode"); },
+  get "open code"() { return brandColor("open code"); },
   cursor: "#4f8ff7",
   grokbot: "#f45d78",
   "grok bot": "#f45d78",
-  "gemini cli": "#818cf8",
-  gemini_cli: "#818cf8",
+  get "gemini cli"() { return brandColor("gemini cli"); },
+  get gemini_cli() { return brandColor("gemini_cli"); },
   "qwen code": "#38bdf8",
   qwen_code: "#38bdf8",
   cline: "#10b981",
@@ -65,18 +66,18 @@ const AGENT_COLOR_MAP = {
 };
 
 const PROVIDER_COLOR_MAP = {
-  google: "#8b74f9",
-  anthropic: "#fb923c",
+  get google() { return brandColor("google"); },
+  get anthropic() { return brandColor("anthropic"); },
   devin: "#2dd4bf",
   cognition: "#2dd4bf",
-  openai: "#34c787",
-  opencode: "#3689dc",
+  get openai() { return brandColor("openai"); },
+  get opencode() { return brandColor("opencode"); },
   xai: "#f45d78",
   cursor: "#4f8ff7",
-  deepseek: "#60a5fa",
+  get deepseek() { return brandColor("deepseek"); },
   moonshot: "#fbbf24",
   zhipu: "#818cf8",
-  minimax: "#fb7185",
+  get minimax() { return brandColor("minimax"); },
   qwen: "#38bdf8",
   stepfun: "#a78bfa",
   mistral: "#f97316",
@@ -85,17 +86,17 @@ const PROVIDER_COLOR_MAP = {
 
 const SUB_COLOR_MAP = {
   dsbot: "#60a5fa",
-  "google-ai": "#8b74f9",
-  antigravity: "#8b74f9",
-  claude: "#fb923c",
+  get "google-ai"() { return brandColor("google-ai"); },
+  get antigravity() { return brandColor("antigravity"); },
+  get claude() { return brandColor("claude"); },
   devin: "#2dd4bf",
-  chatgpt: "#34c787",
-  codex: "#0b9d86",
+  get chatgpt() { return brandColor("chatgpt"); },
+  get codex() { return brandColor("codex"); },
   pi: "#fbbf24",
-  opencode: "#3689dc",
+  get opencode() { return brandColor("opencode"); },
   cursor: "#4f8ff7",
   grokbot: "#f45d78",
-  "gemini-cli": "#818cf8",
+  get "gemini-cli"() { return brandColor("gemini-cli"); },
   "qwen-code": "#38bdf8",
   cline: "#10b981",
   "roo-code": "#f59e0b",
@@ -111,12 +112,27 @@ const SUB_COLOR_MAP = {
   hermes: "#a855f7",
 };
 
-export const TYPE_META = {
-  input: { get label() { return t("type.input"); }, color: "#4f8ff7" },
-  cache_write: { get label() { return t("type.cache_write"); }, color: "#fb923c" },
-  cache_read: { get label() { return t("type.cache_read"); }, color: "#8b74f9" },
-  output: { get label() { return t("type.output"); }, color: "#34c787" },
-};
+const COLOR_KEY = "tokenview.seriesColors.v1";
+const validHex = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+let colors = {};
+try { colors = JSON.parse(localStorage.getItem(COLOR_KEY)) || {}; } catch { /* private mode */ }
+export function colorOverrides() {
+  return Object.fromEntries(Object.entries(colors).filter(([, v]) => validHex(v)));
+}
+export function saveColors(values) {
+  const clean = Object.fromEntries(Object.entries(values).filter(([, v]) => validHex(v)));
+  localStorage.setItem(COLOR_KEY, JSON.stringify(clean));
+  colors = clean;
+}
+function custom(key) {
+  return validHex(colors[key]) ? colors[key] : null;
+}
+const typeColors = { input: "#4f8ff7", cache_write: "#fb923c", cache_read: "#8b74f9", output: "#34c787" };
+export const TYPE_META = Object.fromEntries(Object.entries(typeColors).map(([id, fallback]) => [id, {
+  get label() { return t("type." + id); },
+  get color() { return custom("type:" + id) || fallback; },
+  fallback,
+}]));
 
 /**
  * HTML-escape arbitrary values for safe template interpolation.
@@ -442,8 +458,9 @@ export function fmtBucketLabel(key, unit = "day") {
 /**
  * Deterministic high-contrast color for an Agent name or source id.
  */
-export function colorForAgent(name) {
+export function colorForAgent(name, defaults = false) {
   const key = String(name || "").trim().toLowerCase();
+  if (!defaults && custom("agent:" + key)) return custom("agent:" + key);
   if (!key) return TELEMETRY_PALETTE[0];
   if (AGENT_COLOR_MAP[key]) return AGENT_COLOR_MAP[key];
   for (const [k, color] of Object.entries(AGENT_COLOR_MAP)) {
@@ -468,31 +485,18 @@ export function colorForProvider(provider) {
 /**
  * Family-aware harmonious color for a model id from the editorial palette.
  */
-export function colorForModel(modelId) {
+export function colorForModel(modelId, defaults = false) {
   const key = String(modelId || "").trim().toLowerCase();
+  if (!defaults && custom("model:" + key)) return custom("model:" + key);
   if (!key) return TELEMETRY_PALETTE[0];
-  if (key.includes("gemini")) {
-    if (key.includes("carbon")) return "#60a5fa";
-    if (key.includes("hydrogen")) return "#c084fc";
-    if (key.includes("argon")) return "#818cf8";
-    if (key.includes("flash")) return "#2dd4bf";
-    return "#8b74f9";
-  }
-  if (key.includes("claude")) {
-    if (key.includes("sonnet")) return "#fbbf24";
-    if (key.includes("haiku")) return "#fdba74";
-    return "#fb923c";
-  }
+  const matched = modelColor(key);
+  if (matched) return matched;
   if (key.includes("grok")) {
     if (key.includes("automation")) return "#fb7185";
     if (key.includes("4.7")) return "#e879f9";
     return "#f45d78";
   }
-  if (key.includes("gpt") || key.includes("codex") || key.includes("o1") || key.includes("o3")) {
-    return "#34c787";
-  }
   if (key.includes("swe")) return "#2dd4bf";
-  if (key.includes("deepseek")) return "#4f8ff7";
   return paletteHash(key);
 }
 

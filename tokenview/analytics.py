@@ -539,6 +539,7 @@ def blank_bucket(key):
         "cache_write_1h": 0,
         "output": 0,
         "by_agent": {},
+        "agent_models": {},
         "fresh_by_agent": {},
         "cost_by_agent": {},
         "by_subscription": {},
@@ -594,6 +595,10 @@ def build_buckets(groups, unit, start_ms, end_ms=None):
         slot["cache_write"] += group.cache_write
         slot["cache_write_1h"] += group.cache_write_1h
         slot["output"] += group.output
+        models = slot["agent_models"].setdefault(group.agent, {})
+        pair = models.setdefault(group.model, {"tokens": 0, "cost": 0})
+        pair["tokens"] += group.tokens
+        pair["cost"] += group.cost
         for dimension, key in (
             ("agent", group.agent),
             ("subscription", subscription_id),

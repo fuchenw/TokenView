@@ -99,7 +99,7 @@ const state = {
   filters: defaultFilters(),
   ui: {
     chartMetric: "tokens",
-    chartDim: "agent",
+    chartDim: "paired",
     chartStyle: "bar",
     showHitOverlay: false,
     heatmapMetric: "tokens",
@@ -218,6 +218,7 @@ function initThemeAndSidebar() {
   let savedTheme = null;
   try {
     savedTheme = localStorage.getItem(LS_THEME);
+    state.ui.chartDim = localStorage.getItem("tokenview.trendDim") || "paired";
   } catch {
     savedTheme = null;
   }
