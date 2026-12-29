@@ -7,7 +7,7 @@
 ## 快速开始
 
 ```bash
-git clone https://github.com/Fei2411/TokenView.git
+git clone https://github.com/fuchenw/TokenView.git
 cd TokenView
 python3 -m tokenview          # http://127.0.0.1:8787
 ```
@@ -16,6 +16,17 @@ python3 -m tokenview          # http://127.0.0.1:8787
 python3 -m tokenview --demo   # 使用合成数据试用（不读取本机日志）
 pip install . && tokenview    # 或直接安装为命令行工具
 ```
+
+### 本分支的 Windows 启动方式与统计口径
+
+在仓库目录运行 `./start-tokenview.ps1`，访问 [本机面板](http://127.0.0.1:8787/)。
+脚本依次查找项目虚拟环境、Codex 自带 Python 和系统 Python。Python 3.14 起可直接读取
+`.jsonl.zst`，旧版可使用同一解释器执行 `python -m pip install --target .venv/packages zstandard`。
+
+- **额度快照**使用最近一次 Codex 日志里的额度百分比，过期后等待下一条记录。周起点按重置时间回推 168 小时，左闭右开。Token 仅汇总本机 Codex，包含缓存，独立于页面筛选。切换账号时，本机用量可能混合多个账号。
+- **压缩日志**按文件解压。Codex 会话表中用量为零的 Guardian 子会话暂缓统计，出现独立用量后再导入。计数回退时以输入和输出合计的历史最高值计算增量。
+- **模型标识**可筛选 AGY 生成记录和原始模型名的差异。仅凭名称差异无法验证服务端路由。
+- **AGY 回退重发**采用[上游 PR #3](https://github.com/Fei2411/TokenView/pull/3) 的修复及测试，保留重复步骤编号的调用。
 
 <p align="center">
   <picture>

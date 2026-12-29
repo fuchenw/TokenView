@@ -25,6 +25,7 @@ from .config import (
     zone_offset,
 )
 from .ingest import SOURCE_INFO, source_states
+from . import limits
 
 TYPES = ("input", "cache_write", "cache_read", "output")
 
@@ -1461,6 +1462,7 @@ def build_overview(conn, query):
 
     return {
         "generated_at": int(time.time() * 1000),
+        "codex_limits": limits.overview(conn),
         "range": info["id"],
         "from": info["from"],
         "to": info["to"],

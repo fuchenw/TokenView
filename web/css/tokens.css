@@ -23,33 +23,33 @@
   --tooltip-border: rgba(0, 0, 0, 0.08);
 
   --text-primary: #111113;
-  --text-secondary: #52525b;
-  --text-muted: #8e8e93;
-  --text-faint: #b8b8c0;
+  --text-secondary: #36465c;
+  --text-muted: #53627a;
+  --text-faint: #5f6b80;
   --text-inverse: #ffffff;
 
-  --border-subtle: #f2f2f5;
-  --border: #eaeaeD;
+  --border-subtle: #e5eaf1;
+  --border: #d6dee9;
   --border-strong: #d4d4dc;
   --border-focus: #18181b;
 
   --accent: #18181b;
   --accent-hover: #27272a;
 
-  --good: #16a34a;
+  --good: #087547;
   --good-bright: #34c787;
   --good-soft: #f0fdf4;
-  --warn: #d97706;
+  --warn: #995008;
   --warn-soft: #fffbeb;
   --danger: #dc2626;
   --danger-soft: #fef2f2;
-  --info: #2563eb;
+  --info: #1854b4;
   --info-soft: #eff6ff;
-  --variant-ink: #6d56e5;
+  --variant-ink: #6040bf;
   --variant-soft: rgba(139, 116, 249, 0.11);
 
   --chart-grid: #ececef;
-  --chart-axis: #8e8e93;
+  --chart-axis: #53627a;
   --chart-crosshair: rgba(17, 17, 19, 0.14);
   --chart-track: #f1f1f4;
   --chart-empty: #f4f4f5;
@@ -129,13 +129,13 @@
   --tooltip-border: rgba(255, 255, 255, 0.1);
 
   --text-primary: #f4f4f5;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --text-faint: #52525b;
+  --text-secondary: #d0daea;
+  --text-muted: #b4bfd1;
+  --text-faint: #9ba9bd;
   --text-inverse: #111113;
 
   --border-subtle: rgba(255, 255, 255, 0.05);
-  --border: rgba(255, 255, 255, 0.085);
+  --border: #384253;
   --border-strong: rgba(255, 255, 255, 0.16);
   --border-focus: #e4e4e7;
 
@@ -149,13 +149,13 @@
   --warn-soft: rgba(251, 191, 36, 0.12);
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.12);
-  --info: #60a5fa;
+  --info: #8bc3ff;
   --info-soft: rgba(96, 165, 250, 0.12);
   --variant-ink: #a78bfa;
   --variant-soft: rgba(167, 139, 250, 0.14);
 
   --chart-grid: rgba(255, 255, 255, 0.07);
-  --chart-axis: #71717a;
+  --chart-axis: #b4bfd1;
   --chart-crosshair: rgba(255, 255, 255, 0.2);
   --chart-track: rgba(255, 255, 255, 0.08);
   --chart-empty: rgba(255, 255, 255, 0.05);

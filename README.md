@@ -7,7 +7,7 @@ Local, zero-dependency token usage, cache efficiency, and speed dashboard for co
 ## Quick Start
 
 ```bash
-git clone https://github.com/Fei2411/TokenView.git
+git clone https://github.com/fuchenw/TokenView.git
 cd TokenView
 python3 -m tokenview          # http://127.0.0.1:8787
 ```
@@ -16,6 +16,12 @@ python3 -m tokenview          # http://127.0.0.1:8787
 python3 -m tokenview --demo   # try with synthetic data (no local logs read)
 pip install . && tokenview    # or install as a CLI tool
 ```
+
+On Windows, run `./start-tokenview.ps1` from the checkout. For compressed Codex logs on Python
+before 3.14, optionally install `zstandard` with the same interpreter into `.venv/packages`.
+Codex limits are local snapshots. The weekly total covers local tokens in the 168 hours ending
+at the logged reset, independent of dashboard filters. Model names alone cannot verify server routing.
+This fork includes the Antigravity rollback fix and tests from [upstream PR #3](https://github.com/Fei2411/TokenView/pull/3).
 
 <p align="center">
   <picture>

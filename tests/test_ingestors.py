@@ -161,8 +161,9 @@ class TestIngestorsSynthetic(unittest.TestCase):
             conn.close()
 
     def test_codex_zst_and_dsbot_exclusion(self):
-        if _stdlib_zstd is None:
-            self.skipTest("stdlib compression.zstd not available")
+        if _stdlib_zstd is None and codex._zstandard_pkg is None:
+            self.skipTest("Python zstd support not available")
+        codec = _stdlib_zstd or codex._zstandard_pkg.ZstdCompressor()
         cx_root = self.root / ".codex"
         (cx_root / "sessions").mkdir(parents=True)
         (cx_root / "archived_sessions").mkdir(parents=True)
@@ -190,7 +191,7 @@ class TestIngestorsSynthetic(unittest.TestCase):
             }),
         ]) + "\n"
         (cx_root / "archived_sessions" / f"rollout-2026-11-01T10-00-00-{sid_ok}.jsonl.zst").write_bytes(
-            _stdlib_zstd.compress(zst_lines.encode("utf-8"))
+            codec.compress(zst_lines.encode("utf-8"))
         )
 
         # Write plain .jsonl for excluded ds-bot session
@@ -739,6 +740,69 @@ class TestIngestorsSynthetic(unittest.TestCase):
             self.assertEqual(t63["output"], 1161)
             self.assertIsNone(t63["duration_ms"])
             self.assertIsNone(t63["ttft_ms"])
+        finally:
+            conn.close()
+
+    def test_antigravity_rollback_preserves_duplicate_step_indexes(self):
+        ag_root = self.root / "ag_rollback"
+        cid = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+        tr_dir = ag_root / "brain" / cid / ".system_generated" / "logs"
+        tr_dir.mkdir(parents=True)
+        # Antigravity appends to transcript.jsonl even when the user reverts/rolls back
+        # to an earlier step and resends, reusing the same step_index values.
+        (tr_dir / "transcript.jsonl").write_text(
+            "\n".join([
+                json.dumps({
+                    "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-29T07:00:00Z", "model": "gemini-4-neon-xhigh",
+                    "input_tokens": 20000, "cache_read_tokens": 0, "output_tokens": 500,
+                }),
+                json.dumps({
+                    "step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-29T07:05:00Z", "model": "gemini-4-neon-xhigh",
+                    "input_tokens": 220000, "cache_read_tokens": 0, "output_tokens": 300,
+                }),
+                json.dumps({
+                    "step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-29T07:10:00Z", "model": "gemini-4-neon-xhigh",
+                    "input_tokens": 221000, "cache_read_tokens": 0, "output_tokens": 250,
+                }),
+                json.dumps({
+                    "step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-29T07:12:00Z", "model": "gemini-4-neon-xhigh",
+                    "input_tokens": 2500, "cache_read_tokens": 220000, "output_tokens": 180,
+                }),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+
+        conn = db.open_db(self.db_path)
+        try:
+            # Seed a legacy v5 meta key to verify v5 -> v6 migration triggers re-ingest
+            conn.execute("INSERT INTO meta (k, v) VALUES (?, ?)", (f"antigravity_file_v5:ide:{cid}", "[0,0,null]"))
+            conn.commit()
+            res = antigravity.ingest(conn, roots=[("ide", ag_root)])
+            conn.commit()
+            self.assertEqual(res["events"], 4)
+            self.assertIsNone(
+                conn.execute("SELECT 1 FROM meta WHERE k LIKE 'antigravity_file_v5:%'").fetchone()
+            )
+            rows = {
+                r["id"]: dict(r)
+                for r in conn.execute("SELECT id, input, cache_read, output FROM events")
+            }
+            self.assertEqual(
+                set(rows.keys()),
+                {
+                    f"antigravity:{cid}:1",
+                    f"antigravity:{cid}:3",
+                    f"antigravity:{cid}:3#r2",
+                    f"antigravity:{cid}:3#r3",
+                },
+            )
+            self.assertEqual(sum(r["input"] for r in rows.values()), 20000 + 220000 + 221000 + 2500)
+            self.assertEqual(sum(r["cache_read"] for r in rows.values()), 220000)
+            self.assertEqual(sum(r["output"] for r in rows.values()), 500 + 300 + 250 + 180)
         finally:
             conn.close()
 

@@ -39,6 +39,20 @@
 }
 
 .kpi-card:last-child { border-right: none; }
+.kpi-card.is-hero { background: var(--info-soft); }
+.kpi-card.is-hero .kpi-value, .segmented button.active[data-range] { color: var(--info); }
+.limit-panel { padding: 16px 24px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.limit-panel small { color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.limit-head, .limit-meter > div:first-child {
+  display: flex; gap: 6px 12px; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
+}
+.limit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr)); gap: 16px 32px; margin: 14px 0 10px; }
+.limit-grid span { color: var(--text-secondary); }
+.limit-total { display: grid; gap: 3px; }
+.limit-total strong { font-size: 17px; }
+.limit-track { height: 7px; margin: 10px 0 8px; border-radius: 5px; background: var(--border); overflow: hidden; }
+.limit-track i { display: block; height: 100%; border-radius: inherit; }
+.limit-warning { color: var(--danger); font-size: 13px; }
 
 .kpi-label {
   font-size: 12.5px;

@@ -189,7 +189,8 @@ export function renderModels(root, ctx) {
   let fpSort = ui.fpSort || "calls";
   let fpSortDir = ui.fpSortDir || "desc";
   let fpSearch = ui.fpSearch || "";
-  let fpOnlyVariants = Boolean(ui.fpOnlyVariants);
+  let fpMode = ui.fpMode || "all";
+  const agyDifference = (f) => f.source === "antigravity" && f.raw_model && f.fingerprint && f.raw_model !== f.fingerprint;
 
   // Unpriced Models Callout Banner
   const unpricedModels = byModel.filter((m) => !m.priced);
@@ -384,6 +385,7 @@ export function renderModels(root, ctx) {
             <span>${esc(t("models.fpTitle"))}</span>
             ${variantCount > 0 ? `<span class="badge badge-accent">${esc(t("models.fpFilterVariants", { n: fmtInt(variantCount) }))}</span>` : ""}
           </div>
+          <p class="panel-sub">${esc(t("models.fpNote"))}</p>
           <div class="panel-sub" id="fpCountSub">${esc(t("models.fpSub", { total: fmtInt(byFp.length), variants: fmtInt(variantCount) }))}</div>
         </div>
         <div class="panel-actions" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
@@ -396,8 +398,9 @@ export function renderModels(root, ctx) {
             style="min-width:210px;"
           />
           <div class="segmented sm" role="group" aria-label="${esc(t("models.fpFilterAria"))}" id="fpVariantFilter">
-            <button type="button" class="${!fpOnlyVariants ? "active" : ""}" data-fp-filter="all">${esc(t("models.fpFilterAll", { n: byFp.length }))}</button>
-            <button type="button" class="${fpOnlyVariants ? "active" : ""}" data-fp-filter="variants">${esc(t("models.fpFilterVariants", { n: variantCount }))}</button>
+            <button type="button" class="${fpMode === "all" ? "active" : ""}" data-fp-filter="all">${esc(t("models.fpFilterAll", { n: byFp.length }))}</button>
+            <button type="button" class="${fpMode === "agy" ? "active" : ""}" data-fp-filter="agy">${esc(t("models.fpEvidence"))} (${byFp.filter(agyDifference).length})</button>
+            <button type="button" class="${fpMode === "variants" ? "active" : ""}" data-fp-filter="variants">${esc(t("models.fpFilterVariants", { n: variantCount }))}</button>
           </div>
           <select id="fpSortSelect" class="select-input" aria-label="${esc(t("common.sortField"))}">
             ${fpSortOptions
@@ -658,7 +661,8 @@ export function renderModels(root, ctx) {
     if (!fpTbody) return;
     const q = fpSearch.trim().toLowerCase();
     const filtered = byFp.filter((f) => {
-      if (fpOnlyVariants && !f.is_variant) return false;
+      if (fpMode === "agy" && !agyDifference(f)) return false;
+      if (fpMode === "variants" && !f.is_variant) return false;
       if (!q) return true;
       const hay = [f.fingerprint, f.raw_model, f.model, f.model_label, f.agent, f.source, f.provider]
         .filter(Boolean)
@@ -670,7 +674,7 @@ export function renderModels(root, ctx) {
 
     if (fpCountSub) {
       fpCountSub.textContent =
-        q || fpOnlyVariants
+        q || fpMode !== "all"
           ? t("models.fpSubFiltered", { shown: fmtInt(sorted.length), total: fmtInt(byFp.length) })
           : t("models.fpSub", { total: fmtInt(byFp.length), variants: fmtInt(variantCount) });
     }
@@ -699,6 +703,7 @@ export function renderModels(root, ctx) {
             <td style="max-width:240px;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="mono" style="font-size:12.5px;font-weight:${f.is_variant ? "650" : "500"};color:${f.is_variant ? "var(--accent, #8b74f9)" : "var(--text-primary)"};word-break:break-all;">${esc(f.fingerprint)}</span>
+                ${agyDifference(f) ? `<span class="badge badge-accent">${esc(t("models.fpEvidence"))}</span>` : ["codex", "opencode"].includes(f.source) ? `<span class="row-sub">${esc(t("models.fpLocal"))}</span>` : ""}
                 ${f.is_variant ? `<span class="badge badge-accent">${esc(t("models.fpVariantBadge"))}</span>` : ""}
               </div>
             </td>
@@ -775,10 +780,10 @@ export function renderModels(root, ctx) {
   if (fpFilterWrap) {
     fpFilterWrap.querySelectorAll("[data-fp-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        fpOnlyVariants = btn.dataset.fpFilter === "variants";
-        actions.updateUI?.({ fpOnlyVariants }, { rerender: false });
+        fpMode = btn.dataset.fpFilter;
+        actions.updateUI?.({ fpMode }, { rerender: false });
         fpFilterWrap.querySelectorAll("[data-fp-filter]").forEach((b) => {
-          b.classList.toggle("active", (b.dataset.fpFilter === "variants") === fpOnlyVariants);
+          b.classList.toggle("active", b.dataset.fpFilter === fpMode);
         });
         const thumb = fpFilterWrap.querySelector(":scope > .seg-thumb");
         if (thumb && btn.offsetWidth > 0) {

@@ -1,6 +1,6 @@
 /* TokenView — Formatting & Color Palette Utilities (Zero Dependencies) */
 
-import { t } from "./i18n.js";
+import { t, getLang } from "./i18n.js";
 
 const INT_FMT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const TZ_FORMATTERS = new Map();
@@ -32,10 +32,10 @@ const AGENT_COLOR_MAP = {
   "claude-code": "#fb923c",
   claude: "#fb923c",
   devin: "#2dd4bf",
-  codex: "#34c787",
+  codex: "#0b9d86",
   pi: "#fbbf24",
-  opencode: "#c084fc",
-  "open code": "#c084fc",
+  opencode: "#3689dc",
+  "open code": "#3689dc",
   cursor: "#4f8ff7",
   grokbot: "#f45d78",
   "grok bot": "#f45d78",
@@ -70,7 +70,7 @@ const PROVIDER_COLOR_MAP = {
   devin: "#2dd4bf",
   cognition: "#2dd4bf",
   openai: "#34c787",
-  opencode: "#c084fc",
+  opencode: "#3689dc",
   xai: "#f45d78",
   cursor: "#4f8ff7",
   deepseek: "#60a5fa",
@@ -90,9 +90,9 @@ const SUB_COLOR_MAP = {
   claude: "#fb923c",
   devin: "#2dd4bf",
   chatgpt: "#34c787",
-  codex: "#34c787",
+  codex: "#0b9d86",
   pi: "#fbbf24",
-  opencode: "#c084fc",
+  opencode: "#3689dc",
   cursor: "#4f8ff7",
   grokbot: "#f45d78",
   "gemini-cli": "#818cf8",
@@ -159,6 +159,11 @@ export function fmtTokens(n) {
   if (!Number.isFinite(num) || num === 0) return "0";
   const sign = num < 0 ? "-" : "";
   const abs = Math.abs(num);
+  if (getLang() === "zh" && abs >= 1e4) {
+    const useYi = abs >= 1e8;
+    const scaled = abs / (useYi ? 1e8 : 1e4);
+    return sign + trimFixed(scaled, scaled >= 1000 ? 1 : 2) + (useYi ? "亿" : "万");
+  }
   if (abs >= 1e9) {
     const scaled = abs / 1e9;
     return sign + trimFixed(scaled, scaled < 10 ? 2 : 1) + "B";

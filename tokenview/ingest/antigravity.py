@@ -404,6 +404,7 @@ def _gm_matches_tokens(entry, inp, out, require_usage=False):
 def parse_antigravity(path, conversation, conv_db_path=None, event_prefix="antigravity"):
     """Parse one Antigravity transcript.jsonl into event rows, enriched with gen_metadata fingerprints."""
     events = []
+    seen_steps = {}
     current_model = None
     gm_data = _load_conv_gen_metadata(conv_db_path) if conv_db_path else None
     used_gm = set()
@@ -505,9 +506,15 @@ def parse_antigravity(path, conversation, conv_db_path=None, event_prefix="antig
             else:
                 dur_ms = gm_entry.get("duration_ms") if gm_entry else None
                 ttft_ms = gm_entry.get("ttft_ms") if gm_entry else None
+            if step is not None:
+                occ = seen_steps.get(step, 0) + 1
+                seen_steps[step] = occ
+                step_key = str(step) if occ == 1 else "%s#r%d" % (step, occ)
+            else:
+                step_key = "line%d" % idx
             events.append(
                 make_event(
-                    "%s:%s:%s" % (event_prefix, conversation, step if step is not None else "line%d" % idx),
+                    "%s:%s:%s" % (event_prefix, conversation, step_key),
                     "antigravity",
                     conversation,
                     "Antigravity",
@@ -573,11 +580,13 @@ def ingest(conn, roots=None):
     if not discovered:
         return {"files": 0, "events": 0, "sessions": 0, "excluded": 0, "roots": 0}
 
-    # Re-ingest Antigravity once after excluding failed/timeout turns from speed telemetry (v5) and Helium/step fixes (v4).
+    # Re-ingest Antigravity once after preserving rolled-back duplicate step_index turns (v6) and prior v3/v4/v5 fixes.
     if conn.execute(
-        "SELECT 1 FROM meta WHERE k LIKE 'antigravity_file_v3:%' OR k LIKE 'antigravity_file_v4:%' LIMIT 1"
+        "SELECT 1 FROM meta WHERE k LIKE 'antigravity_file_v3:%' OR k LIKE 'antigravity_file_v4:%' OR k LIKE 'antigravity_file_v5:%' LIMIT 1"
     ).fetchone():
-        conn.execute("DELETE FROM meta WHERE k LIKE 'antigravity_file_v3:%' OR k LIKE 'antigravity_file_v4:%'")
+        conn.execute(
+            "DELETE FROM meta WHERE k LIKE 'antigravity_file_v3:%' OR k LIKE 'antigravity_file_v4:%' OR k LIKE 'antigravity_file_v5:%'"
+        )
 
     total_files = 0
     total_events = 0
@@ -599,7 +608,7 @@ def ingest(conn, roots=None):
                 continue
             conv_db = convs_dir / (conversation + ".db")
             db_sig = file_signature(conv_db) if conv_db.is_file() else None
-            key = "antigravity_file_v5:%s:%s" % (tag, conversation)
+            key = "antigravity_file_v6:%s:%s" % (tag, conversation)
             sig = [int(stat.st_mtime_ns), int(stat.st_size), db_sig]
             if meta_json(conn, key) == sig:
                 continue

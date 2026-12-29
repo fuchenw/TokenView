@@ -20,6 +20,7 @@ except ImportError:
     _zstandard_pkg = None
 
 from ..config import HOME
+from ..limits import sample
 from ..db import (
     insert_events,
     make_event,
@@ -69,19 +70,21 @@ def _latest_state_db(codex_root):
 def _load_codex_thread_meta(codex_root):
     """Read thread titles, working directories, and originators from latest state_*.sqlite.
 
-    Returns (session_rows, excluded_session_ids).
+    Returns session rows, DS Bot IDs and usage counters for reconciliation.
     """
     db_path = _latest_state_db(codex_root)
     if not db_path:
-        return [], set()
+        return [], set(), {}
     rows = []
     excluded = set()
+    counters = {}
     try:
         src = readonly_sqlite(db_path, timeout=5)
         try:
             cols = {r[1] for r in src.execute("PRAGMA table_info(threads)")}
-            has_orig = "originator" in cols
-            sql = "SELECT id, title, cwd, originator FROM threads" if has_orig else "SELECT id, title, cwd, '' AS originator FROM threads"
+            optional = [name if name in cols else "NULL AS " + name
+                        for name in ("originator", "source", "tokens_used")]
+            sql = "SELECT id, title, cwd, " + ", ".join(optional) + " FROM threads"
             for r in src.execute(sql):
                 sid = r["id"]
                 cwd = r["cwd"] or ""
@@ -90,11 +93,24 @@ def _load_codex_thread_meta(codex_root):
                     excluded.add(sid)
                 else:
                     rows.append(("codex", sid, r["title"] or "", cwd))
+                    if r["tokens_used"] is not None:
+                        counters[sid] = (r["tokens_used"], r["source"])
         finally:
             src.close()
     except sqlite3.Error:
-        return [], set()
-    return rows, excluded
+        return [], set(), {}
+    return rows, excluded, counters
+
+
+def _usage_delta(counted, cur):
+    # A rollback can reduce output while input catches up. Independent maxima
+    # then combine counters from different turns and overstate the total.
+    growth = cur[0] + cur[3] - counted[0] - counted[3]
+    if growth <= 0:
+        return [0] * 4, counted
+    output = min(growth, max(0, cur[3] - counted[3]))
+    inp = growth - output
+    return [inp, min(inp, max(0, cur[1] - counted[1])), max(0, cur[2] - counted[2]), output], cur
 
 
 def _read_zst_lines(path):
@@ -138,16 +154,63 @@ def _session_id_from_path(path):
     return m.group(1) if m else _base_rollout_id(path)
 
 
+def _seed_limits(files, excluded):
+    """Read recent tails once when upgrading a cache with existing byte offsets."""
+    recent = []
+    for path in files:
+        if path.suffix != ".jsonl" or _session_id_from_path(path) in excluded:
+            continue
+        try:
+            recent.append((path.stat().st_mtime_ns, path))
+        except OSError:
+            continue
+    latest = None
+    for _, path in sorted(recent, reverse=True)[:10]:
+        try:
+            with path.open("rb") as stream:
+                stream.seek(max(0, stream.seek(0, 2) - 1048576))
+                lines = stream.readlines()
+        except OSError:
+            continue
+        for line in lines:
+            if b"rate_limits" not in line or not line.endswith(b"\n"):
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(obj, dict) and obj.get("type") == "event_msg":
+                payload = obj.get("payload")
+                if isinstance(payload, dict) and payload.get("type") == "token_count":
+                    latest = sample(payload.get("rate_limits"), iso_ms(obj.get("timestamp")), latest)
+    return latest
+
+
 def ingest(conn, codex_root=None):
     """Ingest Codex CLI / Desktop rollout logs (.jsonl and .jsonl.zst), excluding DS Bot threads."""
     root = _resolve_root(codex_root)
     codex_dirs = [root / "sessions", root / "archived_sessions"]
     files = _discover_rollout_files(codex_dirs)
 
-    thread_rows, excluded_sessions = _load_codex_thread_meta(root)
+    thread_rows, excluded_sessions, counters = _load_codex_thread_meta(root)
     upsert_sessions(conn, thread_rows)
     persisted_extra_excluded = set(meta_json(conn, "codex_extra_excluded_v1") or [])
     known_excluded = excluded_sessions | persisted_extra_excluded
+    # Guardian child threads may contain only a copy of their parent's token
+    # snapshot. Defer until the thread records usage; do not advance offsets.
+    deferred = {sid for sid, (total, source) in counters.items()
+                if total == 0 and (source or "").replace(" ", "") == '{"subagent":{"other":"guardian"}}'}
+    repair = set()
+    if not meta_json(conn, "codex_counter_v3") and counters:
+        for sid, tokens in conn.execute(
+            "SELECT session, SUM(input+cache_read+output) FROM events WHERE source='codex' GROUP BY session"
+        ):
+            if sid in counters and tokens > counters[sid][0]:
+                repair.add(sid)
+        meta_set_json(conn, "codex_counter_v3", True)
+    for sid in repair & deferred:
+        conn.execute("DELETE FROM events WHERE source='codex' AND session=?", (sid,))
+        conn.execute("DELETE FROM meta WHERE k=?", ("codex_sess_v2:" + sid,))
 
     # Remove any previously stored events for now-excluded DS Bot sessions
     if known_excluded:
@@ -168,6 +231,11 @@ def ingest(conn, codex_root=None):
         session = _session_id_from_path(path)
         if session in known_excluded:
             continue
+        if session in repair:
+            conn.execute("DELETE FROM meta WHERE k IN (?, ?)",
+                         ("codex_zst_v1:" + str(path), "codex_file_v4:" + str(path)))
+        if session in deferred:
+            continue
         is_zst = path.name.endswith(".zst")
         if is_zst:
             key = "codex_zst_v1:" + str(path)
@@ -178,12 +246,7 @@ def ingest(conn, codex_root=None):
             sig = [int(st.st_mtime_ns), int(st.st_size)]
             if meta_json(conn, key) == sig:
                 continue
-            try:
-                lines = _read_zst_lines(path)
-            except (OSError, subprocess.SubprocessError, ValueError):
-                continue
-            if lines:
-                pending.append((path, True, {"sig": sig, "line": 0, "model": None, "effort": None}, lines, sig))
+            pending.append((path, True, {"line": 0}, None, sig))
         else:
             key = "codex_file_v4:" + str(path)
             state = meta_json(conn, key) or {"offset": 0, "line": 0, "model": None, "effort": None}
@@ -208,18 +271,16 @@ def ingest(conn, codex_root=None):
         pending = []
         for path in files:
             session = _session_id_from_path(path)
-            if session in excluded_sessions:
+            if session in excluded_sessions or session in deferred:
                 continue
             is_zst = path.name.endswith(".zst")
             if is_zst:
                 try:
                     st = path.stat()
                     sig = [int(st.st_mtime_ns), int(st.st_size)]
-                    lines = _read_zst_lines(path)
-                except (OSError, subprocess.SubprocessError, ValueError):
+                except OSError:
                     continue
-                if lines:
-                    pending.append((path, True, {"sig": sig, "line": 0, "model": None, "effort": None}, lines, sig))
+                pending.append((path, True, {"line": 0}, None, sig))
             else:
                 try:
                     lines, offset, _ = read_new_lines(path, 0)
@@ -232,10 +293,26 @@ def ingest(conn, codex_root=None):
     seen_sessions = set()
     extra_excluded = set(persisted_extra_excluded)
 
+    latest = meta_json(conn, "codex_limits_v1")
+    failed = 0
     for path, is_zst, state, lines, marker in pending:
+        # Only expand one archive at a time, including during a cache rebuild.
+        if is_zst:
+            try:
+                lines = _read_zst_lines(path)
+            except (OSError, subprocess.SubprocessError, ValueError,
+                    getattr(_zstandard_pkg, "ZstdError", ValueError),
+                    getattr(_stdlib_zstd, "ZstdError", ValueError)):
+                failed += 1
+                continue
+        candidate = latest
         session = _session_id_from_path(path)
         base_id = _base_rollout_id(path)
         counted_key = "codex_sess_v2:" + session
+        if session in repair:
+            conn.execute("DELETE FROM events WHERE source='codex' AND session=?", (session,))
+            conn.execute("DELETE FROM meta WHERE k=?", (counted_key,))
+            repair.remove(session)
         counted = meta_json(conn, counted_key) or [0, 0, 0, 0]
         try:
             fallback_ms = int(path.stat().st_mtime * 1000)
@@ -301,6 +378,8 @@ def ingest(conn, codex_root=None):
                 continue
             if ev_type != "token_count":
                 continue
+            if payload.get("rate_limits"):
+                candidate = sample(payload["rate_limits"], iso_ms(obj.get("timestamp")), candidate)
             total = (payload.get("info") or {}).get("total_token_usage")
             if not total:
                 continue
@@ -310,8 +389,7 @@ def ingest(conn, codex_root=None):
                 int(total.get("cache_write_input_tokens") or 0),
                 int(total.get("output_tokens") or 0),
             ]
-            delta = [cur[i] - counted[i] if cur[i] > counted[i] else 0 for i in range(4)]
-            counted = [max(cur[i], counted[i]) for i in range(4)]
+            delta, counted = _usage_delta(counted, cur)
             if not any(delta):
                 continue
             # OpenAI includes cached_input_tokens inside input_tokens; separate them cleanly.
@@ -347,6 +425,7 @@ def ingest(conn, codex_root=None):
                 meta_set_json(conn, "codex_file_v4:" + str(path), {"offset": marker, "line": line_no, "model": model, "effort": effort})
             continue
 
+        latest = candidate
         insert_events(conn, events)
         total_events += len(events)
         if events:
@@ -359,6 +438,16 @@ def ingest(conn, codex_root=None):
 
     meta_set_json(conn, "codex_extra_excluded_v1", sorted(extra_excluded))
     excluded_total = len(excluded_sessions | extra_excluded)
+    if not latest and not meta_json(conn, "codex_archives_v1"):
+        latest = _seed_limits(files, known_excluded | extra_excluded | deferred)
+    if latest:
+        meta_set_json(conn, "codex_limits_v1", latest)
+    excluded = known_excluded | extra_excluded
+    archives = [_session_id_from_path(p) for p in files if p.suffix == ".zst"]
+    meta_set_json(conn, "codex_archives_v1", {
+        "total": len(archives), "failed": failed,
+        "skipped": sum(sid in excluded or sid in deferred for sid in archives),
+    })
     meta_set(conn, "codex_excluded_dsbot", excluded_total)
     return {
         "files": len(files),

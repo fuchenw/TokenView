@@ -16,6 +16,7 @@ import {
 } from "../format.js";
 import { renderTimeSeries } from "../charts.js";
 import { t } from "../i18n.js";
+import { renderLimits } from "./limits.js";
 
 const hiddenSeriesByDim = new Map();
 const TYPE_ORDER = ["input", "cache_write", "cache_read", "output"];
@@ -251,7 +252,7 @@ export function renderOverview(root, ctx) {
     </section>
   `;
 
-  root.innerHTML = `<div class="view-stack">${kpiHtml}${trendHtml}${rankingHtml}</div>`;
+  root.innerHTML = `<div class="view-stack">${kpiHtml}${renderLimits(data.codex_limits, state.timezone)}${trendHtml}${rankingHtml}</div>`;
 
   // Smooth spring grow for progress bars
   requestAnimationFrame(() => {

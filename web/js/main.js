@@ -115,7 +115,7 @@ const state = {
     fpSort: "calls",
     fpSortDir: "desc",
     fpSearch: "",
-    fpOnlyVariants: false,
+    fpMode: "all",
     callsQuery: "",
     callsSort: "time",
     callsDir: "desc",
