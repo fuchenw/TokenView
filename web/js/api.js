@@ -5,14 +5,14 @@ import { t } from "./i18n.js";
 const DEFAULT_TIMEOUT_MS = 25000;
 
 /**
- * Build a URL with query parameters, omitting null, undefined, empty string, and "all".
+ * Omit inactive filters. An explicit range=all overrides the server's 7d default.
  */
 function buildUrl(path, params) {
   const base = typeof window !== "undefined" && window.location ? window.location.origin : "http://127.0.0.1:8787";
   const url = new URL(path, base);
   if (params && typeof params === "object") {
     for (const [key, value] of Object.entries(params)) {
-      if (value === undefined || value === null || value === "" || value === "all") continue;
+      if (value === undefined || value === null || value === "" || (value === "all" && key !== "range")) continue;
       if (typeof value === "boolean") {
         if (value) url.searchParams.set(key, "1");
         continue;
